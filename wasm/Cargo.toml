@@ -17,6 +17,16 @@ tfhe = { version = "1.8.2", default-features = false }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 tfhe = { version = "1.8.2", default-features = false, features = ["__wasm_api"] }
 
+# The no-split baseline (benchmark only) runs its bootstraps in parallel
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = "1"
+
 [profile.release]
 opt-level = "s"
 lto = true
+
+# For `cargo run --profile fhe-bench --example fhe_bench`: optimize for speed,
+# so the bootstrapping baseline is not held back by the size-optimized build.
+[profile.fhe-bench]
+inherits = "release"
+opt-level = 3
