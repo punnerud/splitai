@@ -6,12 +6,14 @@ No authentication. The "logged-in" user is determined by the `X-User` header
 from __future__ import annotations
 
 import json
+import time
 
 from django.conf import settings
-from django.http import FileResponse, HttpRequest, JsonResponse
+from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
+from . import fhe_runtime
 from .head_runtime import run_head
 from .models import SharedModel, User
 
@@ -125,6 +127,60 @@ def infer(request: HttpRequest) -> JsonResponse:
             "note": "The head weights ran on the server and were never sent to the client.",
         }
     )
+
+
+def _fhe_model(request: HttpRequest) -> SharedModel | None:
+    try:
+        return SharedModel.objects.select_related("owner").get(
+            id=int(request.GET.get("model_id", ""))
+        )
+    except (ValueError, SharedModel.DoesNotExist):
+        return None
+
+
+@require_http_methods(["GET"])
+def fhe_model(request: HttpRequest) -> JsonResponse:
+    """The client half of a head for encrypted inference: the first head layer
+    (which the client runs itself, so it is no longer secret from the client)
+    plus quantization/encryption parameters. The last layer is NOT included."""
+    model = _fhe_model(request)
+    if model is None:
+        return JsonResponse({"error": "unknown model"}, status=400)
+    try:
+        public, _ = fhe_runtime.split_head(model.weights)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    return JsonResponse(
+        {
+            "model": model.name,
+            "owner": model.owner.name,
+            "class_names": model.classes,
+            **public,
+        }
+    )
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def fhe_infer(request: HttpRequest) -> HttpResponse:
+    """Run the last head layer on an encrypted activation vector. Body in,
+    body out: ciphertext only. The server has no key, so it cannot see the
+    activations or the logits it returns."""
+    model = _fhe_model(request)
+    if model is None:
+        return JsonResponse({"error": "unknown model"}, status=400)
+    body = request.body  # read the upload first, so server_ms is compute only
+    try:
+        t0 = time.perf_counter()
+        _, private = fhe_runtime.split_head(model.weights)
+        out = fhe_runtime.linear_eval(private, body)
+        server_ms = (time.perf_counter() - t0) * 1000.0
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+    response = HttpResponse(out, content_type="application/octet-stream")
+    response["X-Server-Ms"] = f"{server_ms:.3f}"
+    return response
 
 
 @csrf_exempt

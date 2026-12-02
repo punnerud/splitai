@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 430" width="920" height="430" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">Split inference under homomorphic encryption</title>
+  <desc id="d">The browser runs the backbone and the first head layer in the clear, quantizes and encrypts the activations, and sends one ciphertext. The server computes the last linear layer on ciphertext with no table lookups, no evaluation keys and no secret key, and returns one encrypted logit per class, which the browser decrypts.</desc>
+  <style>
+    .bg{fill:#ffffff}.ink{fill:#191919}.sub{fill:#666666}.box{fill:#f9f9f9;stroke:#c2c2c2}
+    .clear{fill:#257de0}.enc{fill:#f47230}.wire{stroke:#f47230}.step{fill:#ffffff;stroke:#c2c2c2}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#191919}.ink{fill:#efefef}.sub{fill:#9c9c9c}.box{fill:#0b0b0b;stroke:#474747}
+      .clear{fill:#338ced}.enc{fill:#e76624}.wire{stroke:#e76624}.step{fill:#191919;stroke:#474747}
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" class="enc"/>
+    </marker>
+  </defs>
+  <rect class="bg" width="920" height="430" rx="8"/>
+  <text class="ink" x="24" y="34" font-size="17" font-weight="600">Split inference under homomorphic encryption</text>
+  <text class="sub" x="24" y="56" font-size="13">Everything non-linear runs on the client in the clear. Only ciphertext crosses the network.</text>
+
+  <!-- client -->
+  <rect class="box" x="24" y="76" width="330" height="296" rx="8"/>
+  <text class="ink" x="40" y="102" font-size="14" font-weight="600">Browser (holds the secret key)</text>
+  <g font-size="13">
+    <rect class="step" x="40" y="116" width="298" height="34" rx="6"/>
+    <rect class="clear" x="40" y="116" width="5" height="34" rx="2"/>
+    <text class="ink" x="56" y="138">image → backbone (WASM / WebGL)</text>
+    <rect class="step" x="40" y="158" width="298" height="34" rx="6"/>
+    <rect class="clear" x="40" y="158" width="5" height="34" rx="2"/>
+    <text class="ink" x="56" y="180">head layer 1 + ReLU, in the clear</text>
+    <rect class="step" x="40" y="200" width="298" height="34" rx="6"/>
+    <rect class="clear" x="40" y="200" width="5" height="34" rx="2"/>
+    <text class="ink" x="56" y="222">quantize activations to 12-bit integers</text>
+    <rect class="step" x="40" y="242" width="298" height="34" rx="6"/>
+    <rect class="enc" x="40" y="242" width="5" height="34" rx="2"/>
+    <text class="ink" x="56" y="264">encrypt (tfhe-rs in WASM)</text>
+    <rect class="step" x="40" y="322" width="298" height="34" rx="6"/>
+    <rect class="clear" x="40" y="322" width="5" height="34" rx="2"/>
+    <text class="ink" x="56" y="344">decrypt → logits → softmax → answer</text>
+  </g>
+
+  <!-- server -->
+  <rect class="box" x="590" y="76" width="306" height="296" rx="8"/>
+  <text class="ink" x="606" y="102" font-size="14" font-weight="600">Server (no key)</text>
+  <rect class="step" x="606" y="222" width="274" height="96" rx="6"/>
+  <rect class="enc" x="606" y="222" width="5" height="96" rx="2"/>
+  <g font-size="13">
+    <text class="ink" x="622" y="246" font-weight="600">last layer, on ciphertext</text>
+    <text class="ink" x="622" y="268" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="12.5">out = Σ w · Enc(a) + b</text>
+    <text class="sub" x="622" y="289">integer add and multiply only</text>
+    <text class="sub" x="622" y="307">plain numpy uint64, no FHE library</text>
+  </g>
+  <g font-size="13">
+    <text class="ink" x="606" y="134">0 table lookups (bootstraps)</text>
+    <text class="ink" x="606" y="156">0 bytes of evaluation keys</text>
+    <text class="ink" x="606" y="178">secret last-layer weights stay here</text>
+    <text class="sub" x="606" y="200">sees: ciphertext in, ciphertext out</text>
+  </g>
+
+  <!-- wires -->
+  <path class="wire" d="M338 259 H604" fill="none" stroke-width="2" marker-end="url(#a)"/>
+  <text class="ink" x="471" y="238" font-size="13" text-anchor="middle">1 GLWE ciphertext</text>
+  <text class="sub" x="471" y="252" font-size="12" text-anchor="middle">32 kB</text>
+  <path class="wire" d="M606 300 H472 V339 H340" fill="none" stroke-width="2" marker-end="url(#a)"/>
+  <text class="ink" x="471" y="360" font-size="13" text-anchor="middle">1 LWE ciphertext per class</text>
+  <text class="sub" x="471" y="375" font-size="12" text-anchor="middle">16 kB each</text>
+
+  <!-- legend -->
+  <rect class="clear" x="24" y="394" width="12" height="12" rx="3"/>
+  <text class="sub" x="42" y="405" font-size="12.5">runs in the clear, on the client</text>
+  <rect class="enc" x="240" y="394" width="12" height="12" rx="3"/>
+  <text class="sub" x="258" y="405" font-size="12.5">encrypted</text>
+  <text class="sub" x="896" y="405" font-size="12.5" text-anchor="end">Price: head layer 1 is no longer secret from the client.</text>
+</svg>

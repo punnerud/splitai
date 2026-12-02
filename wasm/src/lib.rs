@@ -13,6 +13,8 @@
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
+pub mod fhe;
+
 // ---- Architecture constants ------------------------------------------------
 const IN: usize = 48; // backbone input is IN x IN RGB
 const IN_C: usize = 3;
