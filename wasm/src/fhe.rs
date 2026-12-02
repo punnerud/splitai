@@ -35,14 +35,14 @@ pub const W_MAX: f64 = 127.0;
 const CT_BYTES: usize = 2 * POLY * 8;
 const LWE_WORDS: usize = POLY + 1;
 
-fn words(bytes: &[u8]) -> Vec<u64> {
+pub(crate) fn words(bytes: &[u8]) -> Vec<u64> {
     bytes
         .chunks_exact(8)
         .map(|c| u64::from_le_bytes(c.try_into().unwrap()))
         .collect()
 }
 
-fn bytes(words: &[u64]) -> Vec<u8> {
+pub(crate) fn bytes(words: &[u64]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
@@ -60,8 +60,8 @@ fn check_delta(delta_log: u32) -> Result<(), String> {
 /// serialized or sent anywhere.
 #[wasm_bindgen]
 pub struct FheClient {
-    sk: GlweSecretKeyOwned<u64>,
-    enc: EncryptionRandomGenerator<DefaultRandomGenerator>,
+    pub(crate) sk: GlweSecretKeyOwned<u64>,
+    pub(crate) enc: EncryptionRandomGenerator<DefaultRandomGenerator>,
 }
 
 impl FheClient {
@@ -80,12 +80,17 @@ impl FheClient {
 
     pub fn encrypt_ints(&mut self, values: &[i32], delta_log: u32) -> Result<Vec<u8>, String> {
         check_delta(delta_log)?;
+        self.encrypt_scaled(values, 1u64 << delta_log)
+    }
+
+    /// Like `encrypt_ints`, with an arbitrary scale: plaintext = value * delta.
+    pub fn encrypt_scaled(&mut self, values: &[i32], delta: u64) -> Result<Vec<u8>, String> {
         if values.len() > POLY {
             return Err(format!("at most {POLY} values per ciphertext"));
         }
         let mut pt = PlaintextList::new(0u64, PlaintextCount(POLY));
         for (dst, &v) in pt.as_mut().iter_mut().zip(values) {
-            *dst = (v as i64 as u64) << delta_log;
+            *dst = (v as i64 as u64).wrapping_mul(delta);
         }
         let mut ct = GlweCiphertext::new(
             0u64,

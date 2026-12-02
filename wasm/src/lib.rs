@@ -14,6 +14,9 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 pub mod fhe;
+// Baseline for measurements only: the whole head under FHE (native builds).
+#[cfg(not(target_arch = "wasm32"))]
+pub mod fhe_nosplit;
 
 // ---- Architecture constants ------------------------------------------------
 const IN: usize = 48; // backbone input is IN x IN RGB

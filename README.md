@@ -189,10 +189,41 @@ Over a real network the encrypted query is about 9 % slower than sending the
 features unencrypted. All 50 answers had the same top class as the unencrypted
 head; the largest difference in any probability was 0.0001 (from quantization).
 
-**Split against no split.** This repo only implements the split. The comparison
-below is from separate experiments with small integer networks under TFHE on a
-2-core machine, so it shows the ratio between the methods, not the cost of a
-large model.
+**Split against no split, measured here.** `wasm/src/fhe_nosplit.rs` runs the
+*whole* head under FHE as a baseline: layer 1 on ciphertext, one table lookup
+(programmable bootstrap) per hidden unit for the ReLU, then layer 2. That is the
+fewest lookups this head allows. Same head (32-24-4), same queries, same
+library (tfhe-rs), same Apple-silicon laptop, median of 50:
+
+| Per query | Split | No split | No split, more precise lookup |
+|---|---|---|---|
+| Table lookups on the server | 0 | 24 | 24 |
+| Server compute, 1 thread | 0.12 ms | 376 ms | 554 ms |
+| Server compute, 11 threads | – | 67 ms | 98 ms |
+| Client encrypt + decrypt | 0.5 ms | 0.4 ms | 0.4 ms |
+| Evaluation keys uploaded (once) | 0 bytes | 30 MB | 60 MB |
+| Key generation on the client (once) | – | 0.6 s | 0.5 s |
+| Same top class as the float head | 50/50 | 50/50 | 50/50 |
+| Largest error in a probability | 0.00004 | 0.03 | 0.0009 |
+
+* Server part only: about 3,000 times faster with the split on one thread, and
+  still about 560 times faster when the no-split server uses all 11 threads.
+* Whole query without network (encrypt, server, decrypt): 0.65 ms against
+  376 ms, about 580 times faster.
+* The split is exact; the no-split answer is approximate, because a lookup
+  rounds its input and adds noise. The third column spends more per lookup
+  (bootstrap key decomposed in 2 levels instead of 1) to bring the error down.
+
+The baseline is hand-parametrized on the ring and noise of tfhe-rs' default
+128-bit set, not tuned by a parameter optimizer, and it is not wired into the
+app. Reproduce with `cd wasm && cargo run --profile fhe-bench --example fhe_bench`.
+(The split's 0.12 ms is the Rust reference; the numpy server in the app takes
+0.4 ms for the same step.)
+
+**Reference measurements on other networks.** The tables below are from
+separate experiments with small integer networks under TFHE on a 2-core
+machine, so they show the ratio between the methods, not the cost of a large
+model.
 
 | Per query (net 3-8-2) | Split | No split |
 |---|---|---|
@@ -275,6 +306,7 @@ No login. Each browser picks a name (stored in `localStorage`). Open the app in
 | `static/models/`, `static/vendor/ort/` | YOLO model + onnxruntime-web (vendored) |
 | `core/head_runtime.py` | numpy execution of the head on the server (matches Rust) |
 | `wasm/src/fhe.rs` | FHE: key generation, encrypt, decrypt (tfhe-rs) + reference linear layer on ciphertext |
+| `wasm/src/fhe_nosplit.rs`, `wasm/examples/fhe_bench.rs` | Benchmark only: the whole head under FHE (no split), and split against no split |
 | `static/js/fhe.js` | Browser half of encrypted inference (layer 1, quantize, encrypt, decrypt) |
 | `core/fhe_runtime.py` | Server half: cut + quantize a head, last layer on ciphertext in numpy |
 | `core/views.py` | API: `/api/users`, `/api/models`, `/api/infer`, `/api/fhe/model`, `/api/fhe/infer` |
@@ -286,7 +318,7 @@ No login. Each browser picks a name (stored in `localStorage`). Open the app in
 ## Tests
 
 ```bash
-cd wasm && cargo test --release       # backbone, head, FHE round trip; writes test vectors
+cd wasm && cargo test --release       # backbone, head, FHE round trip, no-split baseline; writes test vectors
 ./venv/bin/python manage.py test core # numpy server == tfhe-rs, byte for byte; endpoints
 ./run.sh & node tests/e2e_fhe.mjs     # real WASM client against the running server
 ```
