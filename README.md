@@ -278,10 +278,107 @@ ciphertext, with encrypted weights. From the same experiments:
   the server here, not the last layer from a determined client.
 * GPU gave no gain for circuits this small in the experiments above (0.33 s
   against 0.30 s on CPU).
-* Nothing is measured on a large model, and the network number is one route on
-  one day.
+* The network number is one route on one day. For a large model, see the
+  YOLO11 section below.
 * This is a demo: no authentication, and the parameter choice has not been
   reviewed by a cryptographer.
+
+## The same cut on YOLO11 (measured, no training)
+
+Does the cut still pay off on a real detector? This takes the pretrained
+**YOLO11n and YOLO11m** (COCO weights, Ultralytics 8.3.240) and trains nothing.
+
+**The cut.** In the detection head only the very last layers are linear: per
+scale one 1×1 convolution for the classes and one for the box (checked in the
+loaded model by `bench/yolo/split_quant.py`). The client runs everything before
+them in the clear, rounds the activations to integers with a public scale and
+encrypts them. The server evaluates the six 1×1 convolutions on ciphertext —
+0 lookups, 0 keys. The client decrypts and does the rest (DFL, sigmoid, NMS).
+
+| | YOLO11n | YOLO11m |
+|---|---|---|
+| Inputs to the class layer / box layer | 80 / 64 channels | 256 / 64 channels |
+| Weights on the server | 31,920 of 2.6 M (1.2 %) | 74,160 of 20.1 M (0.37 %) |
+
+**Packing.** One ciphertext holds one input channel at 2048 anchor points. The
+server multiplies whole ciphertexts by integer weights and adds them, so the
+answer is packed the same way: one ciphertext per output channel. A 640×640
+image has 6400 + 1600 + 400 anchor points, which is 4 + 1 + 1 = 6 blocks.
+
+### Measured: integers instead of floats do not change the detections
+
+The six layers were replaced by an integer twin (8-bit weights, activations
+rounded to *b* bits — the exact numbers the encrypted path decrypts to) and
+validated on 112 images of coco128; the scales were set on 16 other images.
+
+| mAP50-95 | float | 4 bits | 6 bits | 8 bits | 10 bits | 12 bits |
+|---|---|---|---|---|---|---|
+| YOLO11n | 0.505 | 0.495 | 0.508 | 0.508 | 0.505 | 0.506 |
+| YOLO11m | 0.623 | 0.620 | 0.619 | 0.623 | 0.624 | 0.624 |
+
+From 8 bits up the difference is at most 0.004 either way, which on 112 images
+is noise. The number of bits does not change the cost under encryption, so the
+runs below use 12.
+
+### Measured: real FHE on one image
+
+`wasm/examples/yolo_split_bench.rs`, one 640×640 image, tfhe-rs on a Modal CPU
+container (x86, 8 cores), median of 5. All 6,048,000 decrypted integers were
+equal to the plaintext integers. With those integers both models find the same
+5 objects as the float model (boxes within 0.5 px, confidence within 0.004).
+
+| | YOLO11n, 80 classes | YOLO11n, 30 classes | YOLO11m, 80 classes | YOLO11m, 30 classes |
+|---|---|---|---|---|
+| Upload | 864 ciphertexts, 28.3 MB | same | 1920 ciphertexts, 62.9 MB | same |
+| Download | 864, 28.3 MB | 564, 18.5 MB | 864, 28.3 MB | 564, 18.5 MB |
+| Encrypt (1 thread) | 0.49 s | 0.49 s | 1.10 s | 1.09 s |
+| Server (1 thread / 8 threads) | 147 ms / 37 ms | 81 ms / 28 ms | 297 ms / 64 ms | 163 ms / 42 ms |
+| Decrypt (1 thread) | 0.41 s | 0.27 s | 0.41 s | 0.27 s |
+| Lookups / keys uploaded | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+
+"30 classes" keeps the first 30 COCO classes of the same head. Fewer classes
+make the download and the server work smaller; the upload depends on the
+channels going *into* the layers, not on the number of classes.
+
+### Estimates (not measured)
+
+* **Network.** 63 MB up and 18–28 MB down per image is the real cost: about
+  10 s of upload at 50 Mbit/s. The encrypted arithmetic is small next to it.
+* **iPhone / Mac as client.** Encryption was measured earlier at about 0.5 ms
+  per ciphertext on one Apple-silicon core, so roughly 1 s for YOLO11m's 1920
+  ciphertexts on one core and less on several. Decryption should be of the same
+  order as on Modal (0.3–0.4 s). Running YOLO11m itself on the device is not
+  measured here.
+* **Without the split.** YOLO11m computes 66.8 million SiLU activations for one
+  640×640 image (YOLO11n: 16.1 million; counted in the model). At the ~15.6 ms
+  per lookup measured above for the small head, that is about 12 days of
+  single-core time per image (YOLO11n: about 3 days) — and a lower bound, since
+  lookups get slower with the precision a network this deep needs.
+* **Half the upload.** Sending a seed instead of the random half of each
+  ciphertext would halve the upload. Not implemented.
+* **A custom 30-class model.** By Ultralytics' sizing rule YOLO11m keeps 256
+  channels into the class layer, so the upload stays as measured.
+
+### What this does and does not show
+
+* It shows that the last layers of a real detector can run encrypted, exactly,
+  at a server cost of a fraction of a second.
+* "Everything custom-trained stays on the server" holds **only if the custom
+  training is limited to these last 1×1 convolutions**, with the rest of the
+  network frozen at public weights. That is under 1 % of the weights. What such
+  restricted training costs in accuracy is **not tested** — nothing was trained.
+  Ordinary fine-tuning changes the whole network, and everything before the cut
+  is on the client in the clear.
+* The earlier caveat applies: one linear layer can be reconstructed by a client
+  from about (input channels + 1) chosen queries.
+* One image, one machine. Network transfer was computed, not measured.
+
+```bash
+modal run bench/yolo/split_quant.py   # structure check, mAP float vs integer, exports integers
+modal run bench/yolo/fhe_bench.py     # cargo test + real FHE on the exported image
+```
+
+Raw results: `bench/yolo/results/`.
 
 ## Testing multiple users
 
@@ -305,12 +402,13 @@ No login. Each browser picks a name (stored in `localStorage`). Open the app in
 | `static/js/app.js` | Frontend: training, saving, shared inference, self-test |
 | `static/models/`, `static/vendor/ort/` | YOLO model + onnxruntime-web (vendored) |
 | `core/head_runtime.py` | numpy execution of the head on the server (matches Rust) |
-| `wasm/src/fhe.rs` | FHE: key generation, encrypt, decrypt (tfhe-rs) + reference linear layer on ciphertext |
+| `wasm/src/fhe.rs` | FHE: key generation, encrypt, decrypt (tfhe-rs) + reference linear layers on ciphertext (single and packed) |
 | `wasm/src/fhe_nosplit.rs`, `wasm/examples/fhe_bench.rs` | Benchmark only: the whole head under FHE (no split), and split against no split |
 | `static/js/fhe.js` | Browser half of encrypted inference (layer 1, quantize, encrypt, decrypt) |
 | `core/fhe_runtime.py` | Server half: cut + quantize a head, last layer on ciphertext in numpy |
 | `core/views.py` | API: `/api/users`, `/api/models`, `/api/infer`, `/api/fhe/model`, `/api/fhe/infer` |
 | `tests/e2e_fhe.mjs` | End-to-end check + timing of the encrypted split against a running server |
+| `bench/yolo/`, `wasm/examples/yolo_split_bench.rs` | Benchmark only: the cut on pretrained YOLO11 (Modal), packed linear layers under FHE |
 | `modal_app.py` | Optional: the API on Modal, for measuring over a real network |
 | `docs/` | Figures (SVG + PNG) |
 | `run_https.sh` | HTTPS server (self-signed cert) for the webcam over the LAN |

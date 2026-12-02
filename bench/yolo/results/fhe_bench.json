@@ -1,0 +1,328 @@
+{
+ "cpu": "unknown",
+ "threads": 8,
+ "runs": [
+  {
+   "model": "yolo11n",
+   "classes_kept": "all",
+   "reps": 5,
+   "threads": 8,
+   "lookups": 0,
+   "key_upload_bytes": 0,
+   "ciphertexts_up": 864,
+   "ciphertexts_down": 864,
+   "up_bytes": 28311552,
+   "down_bytes": 28311552,
+   "encrypt_ms_1_thread": 487.2,
+   "encrypt_ms_per_ciphertext": 0.5639,
+   "server_ms_1_thread": 146.8,
+   "server_ms_all_threads": 37.1,
+   "decrypt_ms_1_thread": 414.0,
+   "decrypt_ms_per_ciphertext": 0.4792,
+   "integers_checked": 6048000,
+   "integers_wrong": 0,
+   "layers": [
+    {
+     "name": "cls0",
+     "in": 80,
+     "out": 80,
+     "positions": 6400,
+     "blocks": 4,
+     "delta_log": 39,
+     "server_ms_1_thread": 53.4
+    },
+    {
+     "name": "box0",
+     "in": 64,
+     "out": 64,
+     "positions": 6400,
+     "blocks": 4,
+     "delta_log": 39,
+     "server_ms_1_thread": 27.9
+    },
+    {
+     "name": "cls1",
+     "in": 80,
+     "out": 80,
+     "positions": 1600,
+     "blocks": 1,
+     "delta_log": 39,
+     "server_ms_1_thread": 20.1
+    },
+    {
+     "name": "box1",
+     "in": 64,
+     "out": 64,
+     "positions": 1600,
+     "blocks": 1,
+     "delta_log": 39,
+     "server_ms_1_thread": 14.7
+    },
+    {
+     "name": "cls2",
+     "in": 80,
+     "out": 80,
+     "positions": 400,
+     "blocks": 1,
+     "delta_log": 39,
+     "server_ms_1_thread": 19.6
+    },
+    {
+     "name": "box2",
+     "in": 64,
+     "out": 64,
+     "positions": 400,
+     "blocks": 1,
+     "delta_log": 39,
+     "server_ms_1_thread": 11.2
+    }
+   ],
+   "exit": 0
+  },
+  {
+   "model": "yolo11n",
+   "classes_kept": 30,
+   "reps": 5,
+   "threads": 8,
+   "lookups": 0,
+   "key_upload_bytes": 0,
+   "ciphertexts_up": 864,
+   "ciphertexts_down": 564,
+   "up_bytes": 28311552,
+   "down_bytes": 18481152,
+   "encrypt_ms_1_thread": 486.8,
+   "encrypt_ms_per_ciphertext": 0.5634,
+   "server_ms_1_thread": 81.3,
+   "server_ms_all_threads": 28.0,
+   "decrypt_ms_1_thread": 270.3,
+   "decrypt_ms_per_ciphertext": 0.4793,
+   "integers_checked": 3948000,
+   "integers_wrong": 0,
+   "layers": [
+    {
+     "name": "cls0",
+     "in": 80,
+     "out": 30,
+     "positions": 6400,
+     "blocks": 4,
+     "delta_log": 39,
+     "server_ms_1_thread": 22.5
+    },
+    {
+     "name": "box0",
+     "in": 64,
+     "out": 64,
+     "positions": 6400,
+     "blocks": 4,
+     "delta_log": 39,
+     "server_ms_1_thread": 32.8
+    },
+    {
+     "name": "cls1",
+     "in": 80,
+     "out": 30,
+     "positions": 1600,
+     "blocks": 1,
+     "delta_log": 39,
+     "server_ms_1_thread": 6.0
+    },
+    {
+     "name": "box1",
+     "in": 64,
+     "out": 64,
+     "positions": 1600,
+     "blocks": 1,
+     "delta_log": 39,
+     "server_ms_1_thread": 8.3
+    },
+    {
+     "name": "cls2",
+     "in": 80,
+     "out": 30,
+     "positions": 400,
+     "blocks": 1,
+     "delta_log": 39,
+     "server_ms_1_thread": 4.7
+    },
+    {
+     "name": "box2",
+     "in": 64,
+     "out": 64,
+     "positions": 400,
+     "blocks": 1,
+     "delta_log": 39,
+     "server_ms_1_thread": 9.2
+    }
+   ],
+   "exit": 0
+  },
+  {
+   "model": "yolo11m",
+   "classes_kept": "all",
+   "reps": 5,
+   "threads": 8,
+   "lookups": 0,
+   "key_upload_bytes": 0,
+   "ciphertexts_up": 1920,
+   "ciphertexts_down": 864,
+   "up_bytes": 62914560,
+   "down_bytes": 28311552,
+   "encrypt_ms_1_thread": 1097.3,
+   "encrypt_ms_per_ciphertext": 0.5715,
+   "server_ms_1_thread": 297.0,
+   "server_ms_all_threads": 63.5,
+   "decrypt_ms_1_thread": 413.6,
+   "decrypt_ms_per_ciphertext": 0.4788,
+   "integers_checked": 6048000,
+   "integers_wrong": 0,
+   "layers": [
+    {
+     "name": "cls0",
+     "in": 256,
+     "out": 80,
+     "positions": 6400,
+     "blocks": 4,
+     "delta_log": 37,
+     "server_ms_1_thread": 155.1
+    },
+    {
+     "name": "box0",
+     "in": 64,
+     "out": 64,
+     "positions": 6400,
+     "blocks": 4,
+     "delta_log": 39,
+     "server_ms_1_thread": 36.2
+    },
+    {
+     "name": "cls1",
+     "in": 256,
+     "out": 80,
+     "positions": 1600,
+     "blocks": 1,
+     "delta_log": 37,
+     "server_ms_1_thread": 41.8
+    },
+    {
+     "name": "box1",
+     "in": 64,
+     "out": 64,
+     "positions": 1600,
+     "blocks": 1,
+     "delta_log": 39,
+     "server_ms_1_thread": 14.0
+    },
+    {
+     "name": "cls2",
+     "in": 256,
+     "out": 80,
+     "positions": 400,
+     "blocks": 1,
+     "delta_log": 37,
+     "server_ms_1_thread": 42.3
+    },
+    {
+     "name": "box2",
+     "in": 64,
+     "out": 64,
+     "positions": 400,
+     "blocks": 1,
+     "delta_log": 39,
+     "server_ms_1_thread": 14.2
+    }
+   ],
+   "exit": 0
+  },
+  {
+   "model": "yolo11m",
+   "classes_kept": 30,
+   "reps": 5,
+   "threads": 8,
+   "lookups": 0,
+   "key_upload_bytes": 0,
+   "ciphertexts_up": 1920,
+   "ciphertexts_down": 564,
+   "up_bytes": 62914560,
+   "down_bytes": 18481152,
+   "encrypt_ms_1_thread": 1094.5,
+   "encrypt_ms_per_ciphertext": 0.57,
+   "server_ms_1_thread": 163.2,
+   "server_ms_all_threads": 41.6,
+   "decrypt_ms_1_thread": 269.7,
+   "decrypt_ms_per_ciphertext": 0.4782,
+   "integers_checked": 3948000,
+   "integers_wrong": 0,
+   "layers": [
+    {
+     "name": "cls0",
+     "in": 256,
+     "out": 30,
+     "positions": 6400,
+     "blocks": 4,
+     "delta_log": 37,
+     "server_ms_1_thread": 63.4
+    },
+    {
+     "name": "box0",
+     "in": 64,
+     "out": 64,
+     "positions": 6400,
+     "blocks": 4,
+     "delta_log": 39,
+     "server_ms_1_thread": 35.3
+    },
+    {
+     "name": "cls1",
+     "in": 256,
+     "out": 30,
+     "positions": 1600,
+     "blocks": 1,
+     "delta_log": 37,
+     "server_ms_1_thread": 18.2
+    },
+    {
+     "name": "box1",
+     "in": 64,
+     "out": 64,
+     "positions": 1600,
+     "blocks": 1,
+     "delta_log": 39,
+     "server_ms_1_thread": 14.3
+    },
+    {
+     "name": "cls2",
+     "in": 256,
+     "out": 30,
+     "positions": 400,
+     "blocks": 1,
+     "delta_log": 37,
+     "server_ms_1_thread": 15.5
+    },
+    {
+     "name": "box2",
+     "in": 64,
+     "out": 64,
+     "positions": 400,
+     "blocks": 1,
+     "delta_log": 39,
+     "server_ms_1_thread": 14.3
+    }
+   ],
+   "exit": 0
+  }
+ ],
+ "cargo_test_exit": 0,
+ "cargo_test": [
+  "test tests::features_are_normalized ... ok",
+  "test fhe::tests::wrong_key_does_not_decrypt ... ok",
+  "test tests::training_separates_two_classes ... ok",
+  "test fhe::tests::export_cross_check_vectors ... ok",
+  "test fhe::tests::encrypted_linear_layer_is_exact ... ok",
+  "test fhe::tests::worst_case_noise_still_decrypts ... ok",
+  "test fhe::tests::packed_worst_case_noise_still_decrypts ... ok",
+  "test fhe::tests::packed_linear_layer_is_exact ... ok",
+  "test fhe_nosplit::tests::whole_head_under_fhe_agrees_with_the_float_head ... ok",
+  "test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.10s",
+  "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+ ]
+}
