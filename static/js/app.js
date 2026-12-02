@@ -6,9 +6,9 @@
 // Relative import paths — work both under Django (/) and GitHub Pages (/splitai/).
 import init, { extract_features, MlpHead, feat_dim, input_size, backbone_weights_json }
   from "../wasm/splitai_wasm.js";
-import { GpuBackbone } from "./gpu_backbone.js?v=3";
-import { initDetectUi } from "./detect_ui.js?v=3";
-import { makeBackend } from "./backend.js?v=3";
+import { GpuBackbone } from "./gpu_backbone.js?v=4";
+import { initDetectUi } from "./detect_ui.js?v=4";
+import { makeBackend } from "./backend.js?v=4";
 
 const $ = (id) => document.getElementById(id);
 const IN = 48; // backbone input (matches Rust input_size())
@@ -203,7 +203,10 @@ async function runInference() {
   const feat = featuresFromImage(img);
   const featArr = Array.from(feat);
 
-  const d = await backend.infer(selectedModel.id, featArr, currentUser());
+  const encrypted = $("infer-fhe").checked;
+  const d = encrypted
+    ? await backend.inferFhe(selectedModel.id, featArr, currentUser())
+    : await backend.infer(selectedModel.id, featArr, currentUser());
   if (d.error) { $("infer-out").textContent = "Error: " + d.error; return; }
 
   const rows = d.predictions.map((p, i) => {
@@ -212,10 +215,20 @@ async function runInference() {
       `<span class="bar"><span style="width:${pct}%"></span></span><span>${pct}%</span></div>`;
   }).join("");
   const sent = featArr.map((v) => v.toFixed(3)).join(", ");
-  const dest = backend.kind === "server" ? "sent to server" : "used locally";
+  const dest = encrypted ? "kept in this browser"
+    : backend.kind === "server" ? "sent to server" : "used locally";
+  const ms = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + " ms";
+  const kb = (v) => (v / 1024).toFixed(0) + " kB";
+  const s = d.stats;
+  const stats = !s ? "" :
+    `<p class="mono small">encrypted · ${s.hidden} activations → 1 ciphertext · ` +
+    `encrypt ${ms(s.encryptMs)} · last layer on ciphertext ${ms(s.serverMs)} · ` +
+    `decrypt ${ms(s.decryptMs)} · total ${ms(s.totalMs)} · ` +
+    `up ${kb(s.bytesUp)} · down ${kb(s.bytesDown)} · evaluation keys 0 bytes · ` +
+    `table lookups 0</p>`;
   $("infer-out").innerHTML =
     `<b>Answer from model “${d.model}” (owner ${d.owner}):</b>${rows}` +
-    `<p class="muted small">${d.note}</p>` +
+    `<p class="muted small">${d.note}</p>${stats}` +
     `<details><summary class="mono">feature vector ${dest} (${featArr.length}-d)</summary>` +
     `<div class="mono">[${sent}]</div></details>`;
 }

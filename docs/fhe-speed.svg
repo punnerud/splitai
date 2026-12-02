@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 470" width="920" height="470" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">Measured speed of the encrypted split</title>
+  <desc id="d">Top: FHE server time for a 4-16-8-3 integer network by where it is cut. Nothing on the client: 1320 ms and 192 table lookups. First layer on the client: 510 ms and 64 lookups. Both hidden layers on the client: 1.7 ms and 0 lookups. Bottom: one query in this repository over a real network. Unencrypted: 140 ms. Encrypted split: 152 ms.</desc>
+  <style>
+    .bg{fill:#ffffff}.ink{fill:#191919}.sub{fill:#666666}.bar{fill:#257de0}.grid{stroke:#e7e7e7}.axis{stroke:#c2c2c2}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#191919}.ink{fill:#efefef}.sub{fill:#9c9c9c}.bar{fill:#338ced}.grid{stroke:#303030}.axis{stroke:#474747}
+    }
+  </style>
+  <rect class="bg" width="920" height="470" rx="8"/>
+
+  <!-- chart 1: x = 250 + ms * 0.4 -->
+  <text class="ink" x="24" y="34" font-size="17" font-weight="600">The later the cut, the less the server has to do</text>
+  <text class="sub" x="24" y="56" font-size="13">FHE server time per query by what the client runs first. Integer net 4-16-8-3, TFHE, 2 cores.</text>
+  <g class="grid" stroke-width="1">
+    <path d="M450 76V226M650 76V226M850 76V226"/>
+  </g>
+  <g class="sub" font-size="12" text-anchor="middle">
+    <text x="250" y="244">0</text><text x="450" y="244">500 ms</text><text x="650" y="244">1,000 ms</text><text x="850" y="244">1,500 ms</text>
+  </g>
+  <g font-size="13">
+    <text class="ink" x="238" y="105" text-anchor="end">Nothing (no split)</text>
+    <path class="bar" d="M250 88h524a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4h-524z"/>
+    <text class="ink" x="786" y="100" font-weight="600">1,320 ms</text>
+    <text class="sub" x="786" y="115" font-size="12">192 lookups</text>
+
+    <text class="ink" x="238" y="155" text-anchor="end">First layer</text>
+    <path class="bar" d="M250 138h200a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4h-200z"/>
+    <text class="ink" x="462" y="150" font-weight="600">510 ms</text>
+    <text class="sub" x="462" y="165" font-size="12">64 lookups</text>
+
+    <text class="ink" x="238" y="205" text-anchor="end">Both hidden layers</text>
+    <path class="bar" d="M250 188h1v28h-1z"/>
+    <text class="ink" x="259" y="200" font-weight="600">1.7 ms</text>
+    <text class="sub" x="259" y="215" font-size="12">0 lookups</text>
+  </g>
+  <path class="axis" d="M250 76V226" stroke-width="1"/>
+
+  <!-- chart 2: x = 250 + ms * 2.6 -->
+  <text class="ink" x="24" y="296" font-size="17" font-weight="600">Over a real network, encryption adds about 9 %</text>
+  <text class="sub" x="24" y="318" font-size="13">This repo, whole query, median of 50. Laptop in Norway to a 2-vCPU server in us-east. Head 32-24-4.</text>
+  <g class="grid" stroke-width="1">
+    <path d="M380 338V438M510 338V438M640 338V438M770 338V438"/>
+  </g>
+  <g class="sub" font-size="12" text-anchor="middle">
+    <text x="250" y="456">0</text><text x="380" y="456">50 ms</text><text x="510" y="456">100 ms</text><text x="640" y="456">150 ms</text><text x="770" y="456">200 ms</text>
+  </g>
+  <g font-size="13">
+    <text class="ink" x="238" y="367" text-anchor="end">Unencrypted features</text>
+    <path class="bar" d="M250 350h360a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4h-360z"/>
+    <text class="ink" x="626" y="362" font-weight="600">140 ms</text>
+    <text class="sub" x="626" y="377" font-size="12">server sees features and answer</text>
+
+    <text class="ink" x="238" y="417" text-anchor="end">Encrypted split</text>
+    <path class="bar" d="M250 400h391a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4h-391z"/>
+    <text class="ink" x="657" y="412" font-weight="600">152 ms</text>
+    <text class="sub" x="657" y="427" font-size="12">server sees only ciphertext</text>
+  </g>
+  <path class="axis" d="M250 338V438" stroke-width="1"/>
+</svg>

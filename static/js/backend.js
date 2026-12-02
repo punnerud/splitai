@@ -10,7 +10,19 @@
 //   saveModel({name,classes,weights,n_samples}, user)  -> {id,name} | {error}
 //   infer(modelId, features, user)      -> {model,owner,predictions:[{label,prob}],note} | {error}
 //
+//   inferFhe(modelId, features, user)   -> same as infer() plus `stats`; the head's
+//                                          last layer runs on ciphertext (fhe.js)
+//
 // `weights` is the JSON string from MlpHead.export_json().
+
+import { fhe_linear_eval, fhe_quantize_head } from "../wasm/splitai_wasm.js";
+import { encryptedInfer } from "./fhe.js?v=4";
+
+function ranked(classes, probs) {
+  return classes
+    .map((label, i) => ({ label, prob: probs[i] }))
+    .sort((a, b) => b.prob - a.prob);
+}
 
 function api(path) {
   // Relative to the page URL: becomes /api/... under Django.
@@ -43,6 +55,31 @@ class ServerBackend {
       body: JSON.stringify({ model_id: modelId, features }),
     });
     return r.json();
+  }
+  async inferFhe(modelId, features, user) {
+    const q = `?model_id=${modelId}`;
+    const pub = await (await fetch(api("api/fhe/model" + q))).json();
+    if (pub.error) return pub;
+    let error = null;
+    const out = await encryptedInfer(pub, features, async (ciphertext) => {
+      const r = await fetch(api("api/fhe/infer" + q), {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream", "X-User": user },
+        body: ciphertext,
+      });
+      if (!r.ok) { error = (await r.json()).error; throw new Error(error); }
+      return {
+        bytes: new Uint8Array(await r.arrayBuffer()),
+        serverMs: parseFloat(r.headers.get("X-Server-Ms")),
+      };
+    }).catch((e) => ({ error: error || String(e) }));
+    if (out.error) return out;
+    return {
+      model: pub.model, owner: pub.owner,
+      predictions: ranked(pub.class_names, out.probs), stats: out.stats,
+      note: "The server computed the last layer on ciphertext. It has no key and saw " +
+        "neither your activations nor the answer.",
+    };
   }
 }
 
@@ -114,13 +151,32 @@ class LocalBackend {
     const m = this._load().find((x) => x.id === modelId);
     if (!m) return { error: "unknown model" };
     const probs = runHead(m.weights, features);
-    const predictions = m.classes
-      .map((label, i) => ({ label, prob: probs[i] }))
-      .sort((a, b) => b.prob - a.prob);
     return {
-      model: m.name, owner: m.owner, predictions,
+      model: m.name, owner: m.owner, predictions: ranked(m.classes, probs),
       note: "The head ran locally in the browser (localStorage) — no server.",
     };
+  }
+  async inferFhe(modelId, features, user) {
+    const m = this._load().find((x) => x.id === modelId);
+    if (!m) return { error: "unknown model" };
+    try {
+      // No server here: this tab plays both roles. The "server" half below
+      // only ever touches the ciphertext and the integer last layer.
+      const split = JSON.parse(fhe_quantize_head(JSON.stringify(m.weights)));
+      const w = Int32Array.from(split.private.w2q);
+      const b = Float64Array.from(split.private.b2q);
+      const out = await encryptedInfer(split.public, features, async (ciphertext) => {
+        const t = performance.now();
+        const bytes = fhe_linear_eval(ciphertext, w, b, split.public.delta_log);
+        return { bytes, serverMs: performance.now() - t };
+      });
+      return {
+        model: m.name, owner: m.owner,
+        predictions: ranked(m.classes, out.probs), stats: out.stats,
+        note: "No server in this mode: the last layer ran on ciphertext in this " +
+          "tab, standing in for the server.",
+      };
+    } catch (e) { return { error: String(e.message || e) }; }
   }
 }
 

@@ -28,6 +28,9 @@ other users.
   server. Other users run the backbone locally on *their* images and send **only
   the feature vector** to the server, which runs the head and returns the answer.
   The weights never leave the server.
+* **Optionally encrypted:** with FHE switched on, the head is cut once more and
+  the server computes its last layer on ciphertext, so it sees neither the
+  features nor the answer. See [Encrypted inference](#encrypted-inference-split--homomorphic-encryption-fhe).
 * **GPU via WebGL2:** the backbone runs on the GPU when the browser supports
   WebGL2 + `EXT_color_buffer_float`, otherwise it falls back to CPU/WASM. A
   built-in self-test checks that GPU and CPU features match (CPU is the ground
@@ -114,6 +117,141 @@ Workflow:
 > annotated crops). True end-to-end YOLO training in the browser is not done — it
 > requires full detection backprop and is unrealistic on the client side.
 
+## Encrypted inference: split + homomorphic encryption (FHE)
+
+![The browser runs the backbone and the first head layer in the clear and encrypts the activations; the server computes the last layer on ciphertext](docs/fhe-split.svg)
+
+**The idea.** The network is cut in two. The client runs the first part itself,
+in the clear on its own device, and encrypts the intermediate result. The server
+computes the rest on ciphertext and sends an encrypted answer back. The server
+never has the decryption key and sees neither the question, the intermediate
+result nor the answer. Security is the same as without the split: the only thing
+that leaves the client is ciphertext.
+
+**Why it is faster.** Under homomorphic encryption (TFHE), linear operations are
+cheap: addition, and multiplication by known weights. Everything non-linear —
+ReLU, rounding, comparison — has to be done as a table lookup on ciphertext, and
+the lookups are what cost. The split moves the non-linear layers to the client,
+where they are free. The later the cut, the fewer lookups are left on the server.
+
+**The price.** The part of the model that runs on the client is no longer secret
+from the client. The rest stays with the provider.
+
+### What this repo does
+
+Tick **Encrypted (FHE)** in step 3 of the app. The head (`32 → hidden → classes`)
+is then cut after its ReLU:
+
+| Where | What runs | Seen in the clear by |
+|---|---|---|
+| Browser | backbone, head layer 1 + ReLU, quantization to 12-bit integers, encryption | the client only |
+| Server | head layer 2: `Σ w·Enc(a) + b` on ciphertext | nobody — the server has no key |
+| Browser | decryption, softmax | the client only |
+
+* **Client crypto is [tfhe-rs](https://github.com/zama-ai/tfhe-rs)** (`core_crypto`)
+  compiled into the same WASM module as the backbone. A fresh secret key is
+  generated per page load and never leaves the tab. All activations are packed
+  into **one** GLWE ciphertext (N = 2048, k = 1, TUniform(2¹⁷) noise, q = 2⁶⁴ —
+  the ring and noise of tfhe-rs' current default 128-bit parameter set).
+* **The server needs no FHE library.** With the non-linear part gone, what is
+  left is wrapping `uint64` arithmetic: re-index the ciphertext, then one integer
+  matrix product. `core/fhe_runtime.py` is ~100 lines of numpy. **0 table
+  lookups, 0 bytes of evaluation keys.**
+* **Exact, with a guarantee.** The noise is bounded, so the server checks each
+  head's worst case when cutting it and refuses a head that could decrypt wrong.
+  The decrypted integers equal the plaintext integer computation bit for bit.
+* **Works on GitHub Pages too.** Without a server, the tab plays both roles (the
+  "server" half is the Rust reference `fhe_linear_eval`), so the flow can be
+  tried anywhere.
+
+API: `GET api/fhe/model?model_id=…` returns the client half (layer 1 +
+parameters, never layer 2); `POST api/fhe/infer?model_id=…` takes the ciphertext
+as the request body and returns ciphertext.
+
+### Measured speed
+
+![Server time falls from 1.32 s to 1.7 ms as the cut moves later; over a real network the encrypted split takes 152 ms against 140 ms unencrypted](docs/fhe-speed.svg)
+
+**This repo** (head 32-24-4, median of 50 queries, `node tests/e2e_fhe.mjs`):
+
+| Per query | Unencrypted features | Encrypted split |
+|---|---|---|
+| Localhost (Apple-silicon laptop), whole query | 0.8 ms | 2.0 ms |
+| — encrypt / server compute / decrypt | – | 0.8 ms / 0.4 ms / 0.01 ms |
+| Real network (laptop in Norway → 2-vCPU server on Modal, us-east), whole query | 140 ms | 152 ms |
+| — server compute | – | 1.7 ms |
+| Upload | 32 floats as JSON | 32 kB (one ciphertext) |
+| Download | JSON | 16 kB per class |
+| Evaluation keys uploaded | – | 0 bytes |
+| Table lookups on the server | – | 0 |
+
+Over a real network the encrypted query is about 9 % slower than sending the
+features unencrypted. All 50 answers had the same top class as the unencrypted
+head; the largest difference in any probability was 0.0001 (from quantization).
+
+**Split against no split.** This repo only implements the split. The comparison
+below is from separate experiments with small integer networks under TFHE on a
+2-core machine, so it shows the ratio between the methods, not the cost of a
+large model.
+
+| Per query (net 3-8-2) | Split | No split |
+|---|---|---|
+| Table lookups on the server | 0 | 64 |
+| FHE compute on the server | 1.8 ms | 543 ms |
+| Whole query (encrypt, server, decrypt) | 6.0 ms | 548 ms |
+| Evaluation keys uploaded | 64 bytes | 51 MB |
+
+* Server part only: about 300 times faster.
+* Whole query: about 90 times faster.
+* With 50 ms of network (calculated, not measured): about 56 ms against 598 ms,
+  so around 11 times faster and only about 12 % slower than an unencrypted cloud
+  service. (The Modal measurement above is the measured counterpart: 9 %.)
+* Against running locally in the clear (7 µs): the split is still around 900
+  times slower.
+
+The effect of where the cut is, measured on a net with layers 4-16-8-3:
+
+| Runs on the client | Lookups on the server | Server time |
+|---|---|---|
+| Nothing | 192 | 1.32 s |
+| First layer | 64 | 0.51 s |
+| Both hidden layers | 0 | 1.7 ms |
+
+All variants gave exactly the same integers as running in the clear.
+
+### The same principle for training (not implemented here)
+
+When the first layers are frozen, the data owner can run them once in the clear
+and encrypt the activations. The server then trains the last layer on
+ciphertext, with encrypted weights. From the same experiments:
+
+* **Precomputing:** 1.6 times faster in the small test setup. The gain equals the
+  frozen part's share of the work, so it grows the more of the model is frozen.
+* **Fewer trained weights:** the cost per step follows the number of trained
+  weights. Leaving out units that are never active halved the step (1.08 s to
+  0.58 s) without changing the result.
+* **Encrypted × encrypted:** packing two small numbers into one and looking up
+  the product was about 14 times faster than the library's built-in
+  multiplication (0.66 s against 9.0 s per step on 16 cores).
+* **The limit:** one extra bit of precision on weights and activations made the
+  step 6 times slower. The method therefore suits small integers.
+
+### Caveats
+
+* The gain is largest when the part on the server is linear. If non-linear
+  layers are left there, the cost comes back.
+* Head layer 1 is handed to any client that asks for it. And because what stays
+  on the server is one linear layer, a client can reconstruct it from about
+  `hidden + 1` chosen queries. The same holds for the unencrypted endpoint,
+  since it returns every class probability. FHE protects the client's data from
+  the server here, not the last layer from a determined client.
+* GPU gave no gain for circuits this small in the experiments above (0.33 s
+  against 0.30 s on CPU).
+* Nothing is measured on a large model, and the network number is one route on
+  one day.
+* This is a demo: no authentication, and the parameter choice has not been
+  reviewed by a cryptographer.
+
 ## Testing multiple users
 
 No login. Each browser picks a name (stored in `localStorage`). Open the app in
@@ -136,14 +274,23 @@ No login. Each browser picks a name (stored in `localStorage`). Open the app in
 | `static/js/app.js` | Frontend: training, saving, shared inference, self-test |
 | `static/models/`, `static/vendor/ort/` | YOLO model + onnxruntime-web (vendored) |
 | `core/head_runtime.py` | numpy execution of the head on the server (matches Rust) |
-| `core/views.py` | API: `/api/users`, `/api/models`, `/api/infer` |
+| `wasm/src/fhe.rs` | FHE: key generation, encrypt, decrypt (tfhe-rs) + reference linear layer on ciphertext |
+| `static/js/fhe.js` | Browser half of encrypted inference (layer 1, quantize, encrypt, decrypt) |
+| `core/fhe_runtime.py` | Server half: cut + quantize a head, last layer on ciphertext in numpy |
+| `core/views.py` | API: `/api/users`, `/api/models`, `/api/infer`, `/api/fhe/model`, `/api/fhe/infer` |
+| `tests/e2e_fhe.mjs` | End-to-end check + timing of the encrypted split against a running server |
+| `modal_app.py` | Optional: the API on Modal, for measuring over a real network |
+| `docs/` | Figures (SVG + PNG) |
 | `run_https.sh` | HTTPS server (self-signed cert) for the webcam over the LAN |
 
 ## Tests
 
 ```bash
-cd wasm && cargo test            # backbone normalization + head convergence
+cd wasm && cargo test --release       # backbone, head, FHE round trip; writes test vectors
+./venv/bin/python manage.py test core # numpy server == tfhe-rs, byte for byte; endpoints
+./run.sh & node tests/e2e_fhe.mjs     # real WASM client against the running server
 ```
 
 The numpy head (server) matches Rust's `predict` to ~1e-9 on the same
-weights/features.
+weights/features. The numpy FHE layer returns ciphertext that is byte-identical
+to the Rust/tfhe-rs reference on the same request.

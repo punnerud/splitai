@@ -1,51 +1,84 @@
 /* tslint:disable */
 /* eslint-disable */
 
+/**
+ * Holds the secret key. Lives only in the browser; nothing in here is ever
+ * serialized or sent anywhere.
+ */
+export class FheClient {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Decrypt the server's answer: one integer per LWE ciphertext. Returned as
+     * f64 (exact — the values are far below 2^53).
+     */
+    decrypt(data: Uint8Array | number[], delta_log: number): Float64Array;
+    /**
+     * Encrypt up to `POLY` small integers into one GLWE ciphertext.
+     */
+    encrypt(values: Int32Array | number[], delta_log: number): Uint8Array;
+    /**
+     * Generate a fresh secret key from the browser's CSPRNG.
+     */
+    constructor();
+}
+
 export class MlpHead {
     free(): void;
     [Symbol.dispose](): void;
     /**
-     * Legg til et treningseksempel (feature-vektor + klasseindeks).
+     * Add a training example (feature vector + class index).
      */
-    add_sample(feat: Float32Array, label: number): void;
+    add_sample(feat: Float32Array | number[], label: number): void;
     /**
-     * Eksporter hode-vektene som JSON (det som lagres pa serveren).
+     * Export the head weights as JSON (what gets stored on the server).
      */
     export_json(): string;
     /**
-     * Nytt hode med tilfeldig (seedet) init. `hidden` er skjult lagstorrelse.
+     * New head with random (seeded) init. `hidden` is the hidden layer size.
      */
     constructor(classes: number, hidden: number);
     num_samples(): number;
     /**
-     * Sannsynlighetsfordeling over klasser for en enkelt feature-vektor.
+     * Probability distribution over classes for a single feature vector.
      */
-    predict(feat: Float32Array): Float32Array;
+    predict(feat: Float32Array | number[]): Float32Array;
     /**
-     * Kjor en treningsepoke (full-batch SGD). Returnerer snitt-cross-entropy.
+     * Run one training epoch (full-batch SGD). Returns the mean cross-entropy.
      */
     train_epoch(lr: number): number;
 }
 
 /**
- * Eksporter backbone-vektene som JSON. WebGL-stien laster disse inn i teksturer
- * slik at GPU- og CPU-stien bruker identiske vekter.
+ * Export the backbone weights as JSON. The WebGL path loads these into textures
+ * so the GPU and CPU paths use identical weights.
  */
 export function backbone_weights_json(): string;
 
 /**
- * Kjor backbone pa et bilde og returner L2-normalisert feature-vektor (lengde 32).
- * `rgba` er en RGBA-buffer av storrelse `w` x `h`.
+ * Run the backbone on an image and return the L2-normalized feature vector
+ * (length 32). `rgba` is an RGBA buffer of size `w` x `h`.
  */
-export function extract_features(rgba: Uint8Array, w: number, h: number): Float32Array;
+export function extract_features(rgba: Uint8Array | number[], w: number, h: number): Float32Array;
 
 /**
- * Feature-dimensjonen backbone-en gir ut.
+ * The feature dimension the backbone outputs.
  */
 export function feat_dim(): number;
 
 /**
- * Input-storrelsen backbone-en forventer (kvadratisk).
+ * wasm entry point for [`linear_eval`]. `b` holds integers passed as f64.
+ */
+export function fhe_linear_eval(glwe: Uint8Array | number[], w: Int32Array | number[], b: Float64Array | number[], delta_log: number): Uint8Array;
+
+/**
+ * Cut a head (JSON from `MlpHead.export_json()`) for FHE inference. Returns
+ * `{"public": …, "private": …}` as JSON.
+ */
+export function fhe_quantize_head(weights_json: string): string;
+
+/**
+ * The input size the backbone expects (square).
  */
 export function input_size(): number;
 
@@ -53,10 +86,16 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_fheclient_free: (a: number, b: number) => void;
     readonly __wbg_mlphead_free: (a: number, b: number) => void;
     readonly backbone_weights_json: () => [number, number];
     readonly extract_features: (a: number, b: number, c: number, d: number) => [number, number];
     readonly feat_dim: () => number;
+    readonly fhe_linear_eval: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
+    readonly fhe_quantize_head: (a: number, b: number) => [number, number, number, number];
+    readonly fheclient_decrypt: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly fheclient_encrypt: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly fheclient_new: () => number;
     readonly input_size: () => number;
     readonly mlphead_add_sample: (a: number, b: number, c: number, d: number) => void;
     readonly mlphead_export_json: (a: number) => [number, number];
@@ -64,9 +103,13 @@ export interface InitOutput {
     readonly mlphead_num_samples: (a: number) => number;
     readonly mlphead_predict: (a: number, b: number, c: number) => [number, number];
     readonly mlphead_train_epoch: (a: number, b: number) => number;
+    readonly __wbindgen_exn_store: (a: number) => void;
+    readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
+    readonly __externref_table_dealloc: (a: number) => void;
+    readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_start: () => void;
 }
 
