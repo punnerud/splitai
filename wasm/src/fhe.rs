@@ -34,6 +34,8 @@ pub const W_MAX: f64 = 127.0;
 
 const CT_BYTES: usize = 2 * POLY * 8;
 const LWE_WORDS: usize = POLY + 1;
+#[cfg(not(target_arch = "wasm32"))]
+const GLWE_WORDS: usize = 2 * POLY;
 
 pub(crate) fn words(bytes: &[u8]) -> Vec<u64> {
     bytes
@@ -125,6 +127,31 @@ impl FheClient {
             })
             .collect())
     }
+
+    /// Decrypt packed GLWE ciphertexts (the answer of [`linear_eval_packed`]):
+    /// `POLY` integers per ciphertext, one per coefficient. Native only for
+    /// now (the browser app does not use packed answers).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn decrypt_packed(&self, data: &[u8], delta_log: u32) -> Result<Vec<i64>, String> {
+        check_delta(delta_log)?;
+        if data.is_empty() || data.len() % CT_BYTES != 0 {
+            return Err("response is not a list of GLWE ciphertexts".into());
+        }
+        let half = 1u64 << (delta_log - 1);
+        let w = words(data);
+        let mut out = Vec::with_capacity(w.len() / 2);
+        let mut pt = PlaintextList::new(0u64, PlaintextCount(POLY));
+        for c in w.chunks_exact(GLWE_WORDS) {
+            let ct = GlweCiphertext::from_container(
+                c,
+                PolynomialSize(POLY),
+                CiphertextModulus::new_native(),
+            );
+            decrypt_glwe_ciphertext(&self.sk, &ct, &mut pt);
+            out.extend(pt.as_ref().iter().map(|&p| (p.wrapping_add(half) as i64) >> delta_log));
+        }
+        Ok(out)
+    }
 }
 
 #[wasm_bindgen]
@@ -199,6 +226,72 @@ pub fn linear_eval(
         }
         acc[POLY] = acc[POLY].wrapping_add((b[c] as u64) << delta_log);
         out.extend_from_slice(&acc);
+    }
+    Ok(bytes(&out))
+}
+
+/// The same linear layer for many positions at once ("channel-major" packing),
+/// e.g. a 1x1 convolution over a feature map.
+///
+/// `cts` holds one GLWE ciphertext per *input channel*; coefficient `p` of
+/// ciphertext `c` is the activation of channel `c` at position `p`. The answer
+/// holds one GLWE ciphertext per *output channel*, packed the same way:
+///
+///   `out[k] = sum_c w[k][c] * cts[c] + b[k]`     (`w` is `[out][in]` row-major)
+///
+/// Whole ciphertexts are multiplied by clear integers and added — no sample
+/// extraction, no bootstrapping, no keys. The bias is added to every
+/// coefficient, so unused positions decrypt to `b[k]`.
+///
+/// Refuses weights whose worst-case noise could reach `delta / 2`
+/// (`sum_c |w[k][c]| * 2^NOISE_LOG2`), so a wrong `delta_log` cannot silently
+/// give wrong answers. `parallel` spreads the output channels over all cores.
+/// Native only for now, like [`FheClient::decrypt_packed`].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn linear_eval_packed(
+    cts: &[u8],
+    w: &[i32],
+    b: &[i64],
+    delta_log: u32,
+    parallel: bool,
+) -> Result<Vec<u8>, String> {
+    check_delta(delta_log)?;
+    let outs = b.len();
+    if cts.is_empty() || cts.len() % CT_BYTES != 0 {
+        return Err("request is not a list of GLWE ciphertexts".into());
+    }
+    let ins = cts.len() / CT_BYTES;
+    if outs == 0 || w.len() != outs * ins {
+        return Err("weight shape does not match".into());
+    }
+    for row in w.chunks_exact(ins) {
+        let l1: u128 = row.iter().map(|&v| v.unsigned_abs() as u128).sum();
+        if (l1 << NOISE_LOG2) >= (1u128 << (delta_log - 1)) {
+            return Err("noise budget exceeded for these weights".into());
+        }
+    }
+    let cts = words(cts);
+    let row = |k: usize, acc: &mut [u64]| {
+        for (ct, &wq) in cts.chunks_exact(GLWE_WORDS).zip(&w[k * ins..(k + 1) * ins]) {
+            if wq == 0 {
+                continue;
+            }
+            let wq = wq as i64 as u64;
+            for (a, &x) in acc.iter_mut().zip(ct) {
+                *a = a.wrapping_add(x.wrapping_mul(wq));
+            }
+        }
+        let bias = (b[k] as u64) << delta_log;
+        for a in &mut acc[POLY..] {
+            *a = a.wrapping_add(bias);
+        }
+    };
+    let mut out = vec![0u64; outs * GLWE_WORDS];
+    if parallel {
+        use rayon::prelude::*;
+        out.par_chunks_mut(GLWE_WORDS).enumerate().for_each(|(k, acc)| row(k, acc));
+    } else {
+        out.chunks_mut(GLWE_WORDS).enumerate().for_each(|(k, acc)| row(k, acc));
     }
     Ok(bytes(&out))
 }
@@ -436,6 +529,59 @@ mod tests {
             let want = 5 - 127 * 4095 * hidden as i64;
             assert_eq!(client.decrypt_ints(&out, delta_log).unwrap(), vec![want]);
         }
+    }
+
+    /// Channel-major packing: a 1x1 convolution over 2048 positions at once.
+    #[test]
+    fn packed_linear_layer_is_exact() {
+        let (ins, outs, delta_log) = (7usize, 3usize, 36u32);
+        let mut seed = 11u64;
+        let mut rnd = |range: i64| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((seed >> 33) as i64 % (2 * range + 1)) - range
+        };
+        // Signed activations (SiLU outputs can be slightly negative).
+        let acts: Vec<Vec<i32>> =
+            (0..ins).map(|_| (0..POLY).map(|_| rnd(4095) as i32).collect()).collect();
+        let w: Vec<i32> = (0..outs * ins).map(|_| rnd(127) as i32).collect();
+        let b: Vec<i64> = (0..outs).map(|_| rnd(1 << 20)).collect();
+
+        let mut client = FheClient::generate();
+        let mut req = Vec::new();
+        for a in &acts {
+            req.extend(client.encrypt_ints(a, delta_log).unwrap());
+        }
+        let want: Vec<i64> = (0..outs)
+            .flat_map(|k| {
+                let (w, b, acts) = (&w, &b, &acts);
+                (0..POLY).map(move |p| {
+                    b[k] + (0..ins).map(|c| w[k * ins + c] as i64 * acts[c][p] as i64).sum::<i64>()
+                })
+            })
+            .collect();
+        for parallel in [false, true] {
+            let out = linear_eval_packed(&req, &w, &b, delta_log, parallel).unwrap();
+            assert_eq!(out.len(), outs * CT_BYTES);
+            assert_eq!(client.decrypt_packed(&out, delta_log).unwrap(), want);
+        }
+    }
+
+    /// YOLO11m's class layer at its limits: 256 inputs, all weights and
+    /// activations at full magnitude.
+    #[test]
+    fn packed_worst_case_noise_still_decrypts() {
+        let ins = 256usize;
+        let delta_log = 64 - 29; // |z| <= 127 * 4095 * 256 + 5 < 2^27
+        let mut client = FheClient::generate();
+        let mut req = Vec::new();
+        for _ in 0..ins {
+            req.extend(client.encrypt_ints(&vec![4095i32; POLY], delta_log).unwrap());
+        }
+        let out = linear_eval_packed(&req, &vec![-127i32; ins], &[5], delta_log, false).unwrap();
+        let want = 5 - 127 * 4095 * ins as i64;
+        assert_eq!(client.decrypt_packed(&out, delta_log).unwrap(), vec![want; POLY]);
+        // Too little room for the noise and the server refuses.
+        assert!(linear_eval_packed(&req, &vec![-127i32; ins], &[5], 32, false).is_err());
     }
 
     /// Writes a request/response pair for `core/tests.py`, which checks that the
