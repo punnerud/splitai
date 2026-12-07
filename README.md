@@ -380,6 +380,119 @@ modal run bench/yolo/fhe_bench.py     # cargo test + real FHE on the exported im
 
 Raw results: `bench/yolo/results/`.
 
+## Fewer bits: cheaper lookups, smaller ciphertexts — and does RFS help? (measured)
+
+Two questions, both about low-bit networks: how much does a bit cost under
+FHE, and does training with the Rotated Fourier Surrogate (RFS,
+[arXiv:2612.00568](https://arxiv.org/abs/2612.00568)) let a network get by
+with fewer of them than the ordinary straight-through estimator (STE)? The
+paper is about training and makes no FHE claim; this is our own test of that
+idea. **Short answer: bits are very expensive, but RFS did not save any here.**
+
+### Measured: what one lookup costs, by table precision
+
+tfhe-rs' standard parameter sets, keyswitch + bootstrap, one thread, Apple
+silicon (`wasm/examples/lookup_cost.rs`):
+
+| Table bits | Time per lookup | Evaluation keys |
+|---|---|---|
+| 2 | 10 ms | 18 MB |
+| 4 | 16 ms | 30 MB |
+| 6 | 128 ms | 283 MB |
+| 8 | about 1.9 s (**scaled**: timed at LWE dimension 32, multiplied up) | 3.5 GB |
+
+The cliff is between 4 and 6 bits: 8× the time, 9× the keys. Standard sets
+exist only for even bit counts, so a 5-bit table pays the 6-bit price.
+
+### Measured: STE against RFS on CIFAR-10
+
+A small convolutional network (4 conv layers, 59,392 lookups per image),
+quantized *where the lookup happens*: the pre-activation is rounded to a
+`bits`-bit signed integer, then ReLU. (Quantizing the activations instead is
+misleading: a network with 3-bit activations needed 6–7 table bits.) 20 epochs,
+three seeds, float reference 81.3 % (`bench/rfs/train_qat.py`).
+
+| Trained bits | STE | RFS | RFS − STE |
+|---|---|---|---|
+| 2 | 52.9 ± 1.1 % | 20.1 ± 2.3 % | −32.8 |
+| 3 | 79.1 ± 0.4 % | 75.2 ± 0.5 % | −3.9 |
+| 4 | 81.3 ± 0.2 % | 77.1 ± 0.1 % | −4.2 |
+| 5 | 81.7 ± 0.2 % | 77.5 ± 0.3 % | −4.2 |
+| 6 | 81.8 ± 0.2 % | 77.5 ± 0.5 % | −4.3 |
+
+RFS was worse at every width, on every seed. STE already reaches float accuracy
+at 4 bits, so there was no gap for a better gradient to close.
+
+Under FHE a value outside the table does not clip: it wraps around and comes
+back with the wrong sign. So the table needs guard bits beyond the trained
+range. Same networks, evaluated with that wrap-around (one seed):
+
+| Trained bits | Method | Clipping | +0 guard bits | +1 | +2 |
+|---|---|---|---|---|---|
+| 2 | STE | 51.7 % | 50.0 % | 51.7 % | 51.7 % |
+| 3 | STE | 79.0 % | 31.1 % | 73.8 % | 78.8 % |
+| 3 | RFS | 75.2 % | 41.1 % | 72.8 % | 75.1 % |
+| 4 | STE | 81.2 % | 31.5 % | 74.4 % | 81.0 % |
+| 4 | RFS | 77.2 % | 40.9 % | 73.7 % | 77.3 % |
+
+RFS networks put about half as many values outside the table (3.0 % against
+4.6 % at 3 bits), which is why they lose less with no guard bit — but with the
+guard bits a real deployment needs, STE is ahead again. What the table precision
+buys with the better method:
+
+| Table | Per lookup | Best network that fits | Accuracy under FHE semantics |
+|---|---|---|---|
+| 4 bits | 16 ms | STE, 3 trained + 1 guard | 73.8 % |
+| 6 bits | 128 ms | STE, 4 trained + 2 guard | 81.0 % |
+
+**Estimated, not run:** 59,392 lookups per image is about 16 core-minutes at
+4 bits and about 2 core-hours at 6. The accuracies above are computed in the
+clear with FHE's wrap-around semantics, not on ciphertext.
+
+### Measured: smaller ciphertexts in the split
+
+Independent of RFS. The split ciphertext carries 64 bits per number, most of
+them below the noise. Keeping only the top bits (modulus switching) is exact as
+long as the rounding stays inside the noise budget
+(`wasm/src/fhe_compress.rs`, `wasm/examples/compress_bench.rs`; a 24 → 4 layer,
+0 wrong answers in 200 trials per row):
+
+| Activation / weight bits | Bits kept, up / down | Upload | Download per class |
+|---|---|---|---|
+| uncompressed (what the demo sends) | 64 / 64 | 32,768 B | 16,392 B |
+| 12 / 8 (the demo's precision) | 42 / 33 | 21,504 B | 8,453 B |
+| 8 / 8 | 38 / 29 | 19,456 B | 7,428 B |
+| 6 / 6 | 32 / 25 | 16,384 B | 6,404 B |
+| 4 / 4 | 26 / 21 | 13,312 B | 5,379 B |
+| 2 / 2 | 19 / 16 | 9,728 B | 4,098 B |
+
+Most of the saving needs no retraining: the demo's own precision gets 34 %
+smaller up and 48 % smaller down. Dropping from 12/8 to 4/4 bits adds roughly
+another 37 %. Cutting one or two bits more than the budget gave wrong answers,
+so there is no slack left. Not wired into the web API — library and benchmark
+only.
+
+### What this does and does not show
+
+* Fewer bits do make FHE faster and ciphertexts smaller, by the amounts above.
+* RFS did not deliver fewer bits. On this network and budget it cost about
+  4 points, and collapsed at 2 bits.
+* That is one small network, 20 epochs, one learning-rate schedule tuned for
+  neither method. RFS is implemented from the paper's equations (amplitude
+  A = 0.184, forward pass exact rounding), **not** the authors' code, and the
+  paper's own setups (longer training, larger models) were not reproduced. A
+  bug or a bad hyperparameter on our side cannot be ruled out, especially for
+  the 2-bit collapse.
+* Not tested: training with the wrap-around in the loop, or a penalty on values
+  outside the table, which would likely reduce the guard bits needed.
+
+```bash
+python bench/rfs/train_qat.py --bits 4 --method rfs --seed 0   # one run
+python bench/rfs/summarize.py                                  # tables from bench/rfs/results/
+cd wasm && cargo run --profile fhe-bench --example lookup_cost
+cd wasm && cargo run --profile fhe-bench --example compress_bench
+```
+
 ## Testing multiple users
 
 No login. Each browser picks a name (stored in `localStorage`). Open the app in
@@ -409,6 +522,7 @@ No login. Each browser picks a name (stored in `localStorage`). Open the app in
 | `core/views.py` | API: `/api/users`, `/api/models`, `/api/infer`, `/api/fhe/model`, `/api/fhe/infer` |
 | `tests/e2e_fhe.mjs` | End-to-end check + timing of the encrypted split against a running server |
 | `bench/yolo/`, `wasm/examples/yolo_split_bench.rs` | Benchmark only: the cut on pretrained YOLO11 (Modal), packed linear layers under FHE |
+| `bench/rfs/`, `wasm/src/fhe_compress.rs`, `wasm/examples/lookup_cost.rs`, `wasm/examples/compress_bench.rs` | Benchmark only: lookup cost by table precision, STE vs RFS low-bit training, ciphertext compression |
 | `modal_app.py` | Optional: the API on Modal, for measuring over a real network |
 | `docs/` | Figures (SVG + PNG) |
 | `run_https.sh` | HTTPS server (self-signed cert) for the webcam over the LAN |
