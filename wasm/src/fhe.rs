@@ -338,6 +338,11 @@ pub struct PublicPart {
     pub delta_log: u32,
     pub poly_size: usize,
     pub noise_log2: u32,
+    /// bits per 64-bit word on the wire (see fhe_compress.rs)
+    #[serde(default)]
+    pub up_bits: u32,
+    #[serde(default)]
+    pub down_bits: u32,
 }
 
 /// What stays on the server: the integer last layer.
@@ -407,6 +412,9 @@ pub fn quantize_head(weights_json: &str) -> Result<SplitHead, String> {
         return Err("noise budget exceeded for this head".into());
     }
 
+    let (up_bits, down_bits) =
+        crate::fhe_compress::bits_needed(delta_log, &w2q, h.hidden, crate::fhe_compress::SIGMAS);
+
     Ok(SplitHead {
         public: PublicPart {
             feat: h.feat,
@@ -420,6 +428,8 @@ pub fn quantize_head(weights_json: &str) -> Result<SplitHead, String> {
             delta_log,
             poly_size: POLY,
             noise_log2: NOISE_LOG2,
+            up_bits,
+            down_bits,
         },
         private: PrivatePart { w2q, b2q },
     })
@@ -604,6 +614,17 @@ mod tests {
         std::fs::write(dir.join("split.json"), serde_json::to_string(&split).unwrap()).unwrap();
         std::fs::write(dir.join("request.bin"), &ct).unwrap();
         std::fs::write(dir.join("response.bin"), &out).unwrap();
+        // The same exchange in the packed wire format.
+        use crate::fhe_compress::{compress, expand, pack_request, unpack_request};
+        let sent = pack_request(&ct, p.hidden, p.up_bits).unwrap();
+        let reply = compress(
+            &linear_eval(&unpack_request(&sent, p.hidden, p.up_bits).unwrap(), &s.w2q, &s.b2q, p.delta_log).unwrap(),
+            p.down_bits,
+        );
+        let back = expand(&reply, p.down_bits, p.classes * LWE_WORDS).unwrap();
+        assert_eq!(client.decrypt_ints(&back, p.delta_log).unwrap(), decrypted);
+        std::fs::write(dir.join("request_packed.bin"), &sent).unwrap();
+        std::fs::write(dir.join("response_packed.bin"), &reply).unwrap();
         std::fs::write(
             dir.join("meta.json"),
             serde_json::to_string(&serde_json::json!({

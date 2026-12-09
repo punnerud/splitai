@@ -17,8 +17,7 @@ pub mod fhe;
 // Baseline for measurements only: the whole head under FHE (native builds).
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fhe_nosplit;
-// Benchmark only: smaller ciphertexts by modulus switching (native builds).
-#[cfg(not(target_arch = "wasm32"))]
+// Smaller ciphertexts on the wire by modulus switching.
 pub mod fhe_compress;
 
 // ---- Architecture constants ------------------------------------------------

@@ -225,6 +225,45 @@ export function fhe_linear_eval(glwe, w, b, delta_log) {
 }
 
 /**
+ * Pack the answer (LWE ciphertexts) to `bits` bits per word.
+ * @param {Uint8Array | number[]} data
+ * @param {number} bits
+ * @returns {Uint8Array}
+ */
+export function fhe_pack(data, bits) {
+    const val2 = +bits;
+    const ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.fhe_pack(ptr0, len0, val2);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v3;
+}
+
+/**
+ * @param {Uint8Array | number[]} glwe
+ * @param {number} hidden
+ * @param {number} bits
+ * @returns {Uint8Array}
+ */
+export function fhe_pack_request(glwe, hidden, bits) {
+    const val2 = +hidden;
+    const val3 = +bits;
+    const ptr0 = passArray8ToWasm0(glwe, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.fhe_pack_request(ptr0, len0, val2, val3);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v4 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v4;
+}
+
+/**
  * Cut a head (JSON from `MlpHead.export_json()`) for FHE inference. Returns
  * `{"public": …, "private": …}` as JSON.
  * @param {string} weights_json
@@ -249,6 +288,47 @@ export function fhe_quantize_head(weights_json) {
     } finally {
         wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
     }
+}
+
+/**
+ * Inverse of [`fhe_pack`] for `n_words` 64-bit words.
+ * @param {Uint8Array | number[]} data
+ * @param {number} bits
+ * @param {number} n_words
+ * @returns {Uint8Array}
+ */
+export function fhe_unpack(data, bits, n_words) {
+    const val2 = +bits;
+    const val3 = +n_words;
+    const ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.fhe_unpack(ptr0, len0, val2, val3);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v4 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v4;
+}
+
+/**
+ * @param {Uint8Array | number[]} data
+ * @param {number} hidden
+ * @param {number} bits
+ * @returns {Uint8Array}
+ */
+export function fhe_unpack_request(data, hidden, bits) {
+    const val2 = +hidden;
+    const val3 = +bits;
+    const ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.fhe_unpack_request(ptr0, len0, val2, val3);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v4 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v4;
 }
 
 /**

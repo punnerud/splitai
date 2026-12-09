@@ -30,9 +30,9 @@ fn failures(client: &mut FheClient, r: &mut Lcg, act_max: i64, w: &[i32], b: &[i
         let acts: Vec<i32> = (0..HIDDEN).map(|_| r.below(act_max + 1) as i32).collect();
         let ct = client.encrypt_ints(&acts, delta_log).unwrap();
         let sent = compress(&ct, up);
-        let out = linear_eval(&expand(&sent, up, 2 * POLY), w, b, delta_log).unwrap();
+        let out = linear_eval(&expand(&sent, up, 2 * POLY).unwrap(), w, b, delta_log).unwrap();
         let back = compress(&out, down);
-        let got = client.decrypt_ints(&expand(&back, down, CLASSES * (POLY + 1)), delta_log).unwrap();
+        let got = client.decrypt_ints(&expand(&back, down, CLASSES * (POLY + 1)).unwrap(), delta_log).unwrap();
         let want: Vec<i64> = (0..CLASSES)
             .map(|c| b[c] + (0..HIDDEN).map(|h| w[c * HIDDEN + h] as i64 * acts[h] as i64).sum::<i64>())
             .collect();
@@ -51,13 +51,11 @@ fn main() {
         let w_max = (1i64 << (wbits - 1)) - 1;
         let w: Vec<i32> = (0..HIDDEN * CLASSES).map(|_| (r.below(2 * w_max + 1) - w_max) as i32).collect();
         let b: Vec<i64> = (0..CLASSES).map(|_| r.below(2 * w_max * act_max + 1) - w_max * act_max).collect();
-        let rows = w.chunks(HIDDEN);
-        let l1 = rows.clone().map(|c| c.iter().map(|&v| v.abs() as f64).sum::<f64>()).fold(0.0, f64::max);
-        let l2 = rows.map(|c| c.iter().map(|&v| (v as f64).powi(2)).sum::<f64>().sqrt()).fold(0.0, f64::max);
+        let l1 = w.chunks(HIDDEN).map(|c| c.iter().map(|&v| v.abs() as f64).sum::<f64>()).fold(0.0, f64::max);
         let z_max = (l1 as u64) * act_max as u64 + (w_max * act_max) as u64;
         let delta_log = 64 - ((64 - z_max.leading_zeros()) + 2);
 
-        let (up, down) = bits_needed(delta_log, l1, l2, 8.0);
+        let (up, down) = bits_needed(delta_log, &w, HIDDEN, 8.0);
         let bad = failures(&mut client, &mut r, act_max, &w, &b, delta_log, up, down);
         // Fewest bits with no failure in the trials, lowering both together.
         let mut cut = 0;

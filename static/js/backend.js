@@ -15,8 +15,10 @@
 //
 // `weights` is the JSON string from MlpHead.export_json().
 
-import { fhe_linear_eval, fhe_quantize_head } from "../wasm/splitai_wasm.js";
-import { encryptedInfer } from "./fhe.js?v=4";
+import {
+  fhe_linear_eval, fhe_quantize_head, fhe_pack, fhe_unpack_request,
+} from "../wasm/splitai_wasm.js";
+import { encryptedInfer } from "./fhe.js?v=5";
 
 function ranked(classes, probs) {
   return classes
@@ -62,7 +64,7 @@ class ServerBackend {
     if (pub.error) return pub;
     let error = null;
     const out = await encryptedInfer(pub, features, async (ciphertext) => {
-      const r = await fetch(api("api/fhe/infer" + q), {
+      const r = await fetch(api("api/fhe/infer" + q + "&packed=1"), {
         method: "POST",
         headers: { "Content-Type": "application/octet-stream", "X-User": user },
         body: ciphertext,
@@ -167,7 +169,9 @@ class LocalBackend {
       const b = Float64Array.from(split.private.b2q);
       const out = await encryptedInfer(split.public, features, async (ciphertext) => {
         const t = performance.now();
-        const bytes = fhe_linear_eval(ciphertext, w, b, split.public.delta_log);
+        const { hidden, up_bits, down_bits, delta_log } = split.public;
+        const glwe = fhe_unpack_request(ciphertext, hidden, up_bits);
+        const bytes = fhe_pack(fhe_linear_eval(glwe, w, b, delta_log), down_bits);
         return { bytes, serverMs: performance.now() - t };
       });
       return {

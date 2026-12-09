@@ -72,10 +72,24 @@ export function feat_dim(): number;
 export function fhe_linear_eval(glwe: Uint8Array | number[], w: Int32Array | number[], b: Float64Array | number[], delta_log: number): Uint8Array;
 
 /**
+ * Pack the answer (LWE ciphertexts) to `bits` bits per word.
+ */
+export function fhe_pack(data: Uint8Array | number[], bits: number): Uint8Array;
+
+export function fhe_pack_request(glwe: Uint8Array | number[], hidden: number, bits: number): Uint8Array;
+
+/**
  * Cut a head (JSON from `MlpHead.export_json()`) for FHE inference. Returns
  * `{"public": …, "private": …}` as JSON.
  */
 export function fhe_quantize_head(weights_json: string): string;
+
+/**
+ * Inverse of [`fhe_pack`] for `n_words` 64-bit words.
+ */
+export function fhe_unpack(data: Uint8Array | number[], bits: number, n_words: number): Uint8Array;
+
+export function fhe_unpack_request(data: Uint8Array | number[], hidden: number, bits: number): Uint8Array;
 
 /**
  * The input size the backbone expects (square).
@@ -92,7 +106,11 @@ export interface InitOutput {
     readonly extract_features: (a: number, b: number, c: number, d: number) => [number, number];
     readonly feat_dim: () => number;
     readonly fhe_linear_eval: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
+    readonly fhe_pack: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly fhe_pack_request: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly fhe_quantize_head: (a: number, b: number) => [number, number, number, number];
+    readonly fhe_unpack: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly fhe_unpack_request: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly fheclient_decrypt: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly fheclient_encrypt: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly fheclient_new: () => number;

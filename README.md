@@ -157,16 +157,22 @@ is then cut after its ReLU:
   left is wrapping `uint64` arithmetic: re-index the ciphertext, then one integer
   matrix product. `core/fhe_runtime.py` is ~100 lines of numpy. **0 table
   lookups, 0 bytes of evaluation keys.**
-* **Exact, with a guarantee.** The noise is bounded, so the server checks each
-  head's worst case when cutting it and refuses a head that could decrypt wrong.
-  The decrypted integers equal the plaintext integer computation bit for bit.
+* **Exact.** The encryption noise is bounded, so the server checks each head's
+  worst case when cutting it and refuses a head that could decrypt wrong. The
+  decrypted integers equal the plaintext integer computation bit for bit.
+* **Packed on the wire.** Only the top bits of each 64-bit ciphertext word are
+  sent (about 40 up, 32 down for a typical head; chosen per head), and only the
+  body coefficients that carry an activation. That adds rounding noise, budgeted
+  at 8 standard deviations — so with packing, exactness is overwhelmingly likely
+  rather than a hard guarantee. `packed=1` selects it; without it the API speaks
+  full 64-bit words and the guarantee is absolute.
 * **Works on GitHub Pages too.** Without a server, the tab plays both roles (the
   "server" half is the Rust reference `fhe_linear_eval`), so the flow can be
   tried anywhere.
 
 API: `GET api/fhe/model?model_id=…` returns the client half (layer 1 +
-parameters, never layer 2); `POST api/fhe/infer?model_id=…` takes the ciphertext
-as the request body and returns ciphertext.
+parameters, never layer 2); `POST api/fhe/infer?model_id=…[&packed=1]` takes the
+ciphertext as the request body and returns ciphertext.
 
 ### Measured speed
 
@@ -176,18 +182,20 @@ as the request body and returns ciphertext.
 
 | Per query | Unencrypted features | Encrypted split |
 |---|---|---|
-| Localhost (Apple-silicon laptop), whole query | 0.8 ms | 2.0 ms |
-| — encrypt / server compute / decrypt | – | 0.8 ms / 0.4 ms / 0.01 ms |
+| Localhost (Apple-silicon laptop), whole query | 0.8 ms | 2.3 ms |
+| — encrypt + pack / server compute / unpack + decrypt | – | 0.9 ms / 0.6 ms / 0.06 ms |
 | Real network (laptop in Norway → 2-vCPU server on Modal, us-east), whole query | 140 ms | 152 ms |
 | — server compute | – | 1.7 ms |
-| Upload | 32 floats as JSON | 32 kB (one ciphertext) |
-| Download | JSON | 16 kB per class |
+| Upload | 32 floats as JSON | 10.1 kB packed (32 kB as full words) |
+| Download | JSON | 8.0 kB per class packed (16 kB as full words) |
 | Evaluation keys uploaded | – | 0 bytes |
 | Table lookups on the server | – | 0 |
 
 Over a real network the encrypted query is about 9 % slower than sending the
 features unencrypted. All 50 answers had the same top class as the unencrypted
 head; the largest difference in any probability was 0.0001 (from quantization).
+The network row was measured before packing was added (full 64-bit words) and
+has not been re-measured; the localhost and size rows are with packing.
 
 **Split against no split, measured here.** `wasm/src/fhe_nosplit.rs` runs the
 *whole* head under FHE as a baseline: layer 1 on ciphertext, one table lookup
@@ -459,7 +467,7 @@ long as the rounding stays inside the noise budget
 
 | Activation / weight bits | Bits kept, up / down | Upload | Download per class |
 |---|---|---|---|
-| uncompressed (what the demo sends) | 64 / 64 | 32,768 B | 16,392 B |
+| full words | 64 / 64 | 32,768 B | 16,392 B |
 | 12 / 8 (the demo's precision) | 42 / 33 | 21,504 B | 8,453 B |
 | 8 / 8 | 38 / 29 | 19,456 B | 7,428 B |
 | 6 / 6 | 32 / 25 | 16,384 B | 6,404 B |
@@ -468,9 +476,26 @@ long as the rounding stays inside the noise budget
 
 Most of the saving needs no retraining: the demo's own precision gets 34 %
 smaller up and 48 % smaller down. Dropping from 12/8 to 4/4 bits adds roughly
-another 37 %. Cutting one or two bits more than the budget gave wrong answers,
-so there is no slack left. Not wired into the web API — library and benchmark
-only.
+another 37 %. Two or three bits fewer than the budget gave wrong answers in every row,
+so there is little slack left.
+
+**This is what the app now sends.** It also leaves out the body coefficients
+that carry no activation, so the measured upload for the demo head (24 hidden
+units, 40 bits kept) is 10,360 B instead of 32,768 B (−68 %), and the download
+8,196 B per class instead of 16,392 B (−50 %). Packing costs the server about
+0.2 ms per query in numpy.
+
+Two things a first version of the noise model got wrong, both found by
+measuring and now covered by tests:
+
+* **Weights of one sign are noisier.** All activations share one mask
+  polynomial, so their rounding errors add up through the key, whose bits
+  average ½ rather than 0. A row of 24 weights of +1 measured 5× the noise its
+  L2 norm predicts. The budget now includes the row sum.
+* **Rounding must be to even.** After the upload is switched, every word is a
+  multiple of that step, so the coarser switch on the way down hits exact
+  halves constantly. Rounding those always up biased every word the same way
+  and gave wrong answers at 18 bits up / 16 down.
 
 ### What this does and does not show
 
@@ -522,7 +547,8 @@ No login. Each browser picks a name (stored in `localStorage`). Open the app in
 | `core/views.py` | API: `/api/users`, `/api/models`, `/api/infer`, `/api/fhe/model`, `/api/fhe/infer` |
 | `tests/e2e_fhe.mjs` | End-to-end check + timing of the encrypted split against a running server |
 | `bench/yolo/`, `wasm/examples/yolo_split_bench.rs` | Benchmark only: the cut on pretrained YOLO11 (Modal), packed linear layers under FHE |
-| `bench/rfs/`, `wasm/src/fhe_compress.rs`, `wasm/examples/lookup_cost.rs`, `wasm/examples/compress_bench.rs` | Benchmark only: lookup cost by table precision, STE vs RFS low-bit training, ciphertext compression |
+| `wasm/src/fhe_compress.rs` | Packed wire format: keep only the top bits of each ciphertext word (also in `core/fhe_runtime.py`) |
+| `bench/rfs/`, `wasm/examples/lookup_cost.rs`, `wasm/examples/compress_bench.rs` | Benchmark only: lookup cost by table precision, STE vs RFS low-bit training, ciphertext compression |
 | `modal_app.py` | Optional: the API on Modal, for measuring over a real network |
 | `docs/` | Figures (SVG + PNG) |
 | `run_https.sh` | HTTPS server (self-signed cert) for the webcam over the LAN |
