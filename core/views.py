@@ -165,7 +165,8 @@ def fhe_model(request: HttpRequest) -> JsonResponse:
 def fhe_infer(request: HttpRequest) -> HttpResponse:
     """Run the last head layer on an encrypted activation vector. Body in,
     body out: ciphertext only. The server has no key, so it cannot see the
-    activations or the logits it returns."""
+    activations or the logits it returns. With `packed=1` both directions use
+    the packed wire format (see fhe_runtime)."""
     model = _fhe_model(request)
     if model is None:
         return JsonResponse({"error": "unknown model"}, status=400)
@@ -173,7 +174,10 @@ def fhe_infer(request: HttpRequest) -> HttpResponse:
     try:
         t0 = time.perf_counter()
         _, private = fhe_runtime.split_head(model.weights)
-        out = fhe_runtime.linear_eval(private, body)
+        if request.GET.get("packed") == "1":
+            out = fhe_runtime.linear_eval_packed(private, body)
+        else:
+            out = fhe_runtime.linear_eval(private, body)
         server_ms = (time.perf_counter() - t0) * 1000.0
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)

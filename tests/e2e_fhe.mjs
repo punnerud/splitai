@@ -53,7 +53,7 @@ for (let i = 0; i < N; i++) {
   t.plain.push(performance.now() - tp);
 
   const out = await encryptedInfer(pub, f, async (ct) => {
-    const r = await fetch(api("api/fhe/infer" + q), {
+    const r = await fetch(api("api/fhe/infer" + q + "&packed=1"), {
       method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: ct,
     });
     if (!r.ok) throw new Error(await r.text());
@@ -73,6 +73,7 @@ for (let i = 0; i < N; i++) {
 const result = {
   base, queries: N, top1_agreement: `${agree}/${N}`, max_prob_diff: +maxDiff.toFixed(5),
   hidden: stats.hidden, bytes_up: stats.bytesUp, bytes_down: stats.bytesDown,
+  raw_bytes_up: stats.rawBytesUp, raw_bytes_down: stats.rawBytesDown,
   keygen_ms: +stats.keygenMs.toFixed(2),
   median_ms: Object.fromEntries(Object.entries(t).map(([k, v]) => [k, +med(v).toFixed(2)])),
 };

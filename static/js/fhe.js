@@ -6,7 +6,7 @@
 // whoever holds the last layer (the Django server, or a local stand-in on
 // GitHub Pages). The secret key never leaves this module.
 
-import { FheClient } from "../wasm/splitai_wasm.js";
+import { FheClient, fhe_pack_request, fhe_unpack } from "../wasm/splitai_wasm.js";
 
 let client = null; // one secret key per page load, created on first use
 let keygenMs = 0;
@@ -33,17 +33,21 @@ export function clientActivations(pub, features) {
 
 // `pub` is the public part of a cut head (see core/fhe_runtime.py).
 // `evalCiphertext(Uint8Array) -> {bytes: Uint8Array, serverMs?: number}`.
+// Both directions use the packed wire format: only the top `up_bits` /
+// `down_bits` bits of each 64-bit word travel (the rest is below the noise).
 // Returns class probabilities plus what was measured along the way.
 export async function encryptedInfer(pub, features, evalCiphertext) {
   const fhe = getClient();
 
   const t0 = performance.now();
   const acts = clientActivations(pub, features);
-  const request = fhe.encrypt(acts, pub.delta_log);
+  const raw = fhe.encrypt(acts, pub.delta_log);
+  const request = fhe_pack_request(raw, pub.hidden, pub.up_bits);
   const t1 = performance.now();
   const reply = await evalCiphertext(request);
   const t2 = performance.now();
-  const ints = fhe.decrypt(reply.bytes, pub.delta_log);
+  const lweWords = pub.classes * (pub.poly_size + 1);
+  const ints = fhe.decrypt(fhe_unpack(reply.bytes, pub.down_bits, lweWords), pub.delta_log);
   const t3 = performance.now();
 
   let mx = -Infinity;
@@ -64,6 +68,8 @@ export async function encryptedInfer(pub, features, evalCiphertext) {
       totalMs: t3 - t0,
       bytesUp: request.length,
       bytesDown: reply.bytes.length,
+      rawBytesUp: raw.length,
+      rawBytesDown: lweWords * 8,
       hidden: pub.hidden,
     },
   };

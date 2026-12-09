@@ -40,6 +40,31 @@ class FheCrossCheck(TestCase):
         self.assertAlmostEqual(public["out_scale"] / rust_pub["out_scale"], 1.0, places=12)
         self.assertEqual(private["w2q"].ravel().tolist(), rust_priv["w2q"])
         self.assertEqual(private["b2q"].tolist(), rust_priv["b2q"])
+        self.assertEqual(public["up_bits"], rust_pub["up_bits"])
+        self.assertEqual(public["down_bits"], rust_pub["down_bits"])
+
+    def test_packed_format_is_byte_identical_to_rust(self):
+        _, private = fhe_runtime.split_head(self.head)
+        sent = (VECTORS / "request_packed.bin").read_bytes()
+        reply = (VECTORS / "response_packed.bin").read_bytes()
+        self.assertEqual(fhe_runtime.linear_eval_packed(private, sent), reply)
+        self.assertLess(len(sent), len(self.request_ct))
+        self.assertLess(len(reply), len(self.response_ct))
+        with self.assertRaises(ValueError):
+            fhe_runtime.linear_eval_packed(private, sent[:-1])
+
+    def test_pack_round_trip_and_ties(self):
+        rng = np.random.default_rng(1)
+        words = rng.integers(0, 2**64, 500, dtype=np.uint64)
+        np.testing.assert_array_equal(fhe_runtime.unpack(fhe_runtime.pack(words, 64), 64, 500), words)
+        for bits in (16, 33, 41):
+            back = fhe_runtime.unpack(fhe_runtime.pack(words, bits), bits, 500)
+            err = (words - back).astype(np.int64)
+            self.assertLessEqual(int(np.abs(err).max()), 1 << (63 - bits))
+        # exact halves go to the even neighbour, not always up
+        ties = np.array([1 << 59, 3 << 59, 5 << 59], dtype=np.uint64)  # 0.5, 1.5, 2.5 at 4 bits
+        got = fhe_runtime.unpack(fhe_runtime.pack(ties, 4), 4, 3) >> np.uint64(60)
+        self.assertEqual(got.tolist(), [0, 2, 2])
 
     def test_ciphertext_is_byte_identical_to_tfhe_rs(self):
         _, private = fhe_runtime.split_head(self.head)
@@ -64,6 +89,14 @@ class FheCrossCheck(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.content, self.response_ct)
         self.assertIn("X-Server-Ms", r.headers)
+
+        packed = self.client.post(
+            f"/api/fhe/infer?model_id={model.id}&packed=1",
+            data=(VECTORS / "request_packed.bin").read_bytes(),
+            content_type="application/octet-stream",
+        )
+        self.assertEqual(packed.status_code, 200)
+        self.assertEqual(packed.content, (VECTORS / "response_packed.bin").read_bytes())
 
         bad = self.client.post(
             f"/api/fhe/infer?model_id={model.id}",

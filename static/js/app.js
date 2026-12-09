@@ -8,7 +8,7 @@ import init, { extract_features, MlpHead, feat_dim, input_size, backbone_weights
   from "../wasm/splitai_wasm.js";
 import { GpuBackbone } from "./gpu_backbone.js?v=4";
 import { initDetectUi } from "./detect_ui.js?v=4";
-import { makeBackend } from "./backend.js?v=4";
+import { makeBackend } from "./backend.js?v=5";
 
 const $ = (id) => document.getElementById(id);
 const IN = 48; // backbone input (matches Rust input_size())
@@ -224,7 +224,8 @@ async function runInference() {
     `<p class="mono small">encrypted · ${s.hidden} activations → 1 ciphertext · ` +
     `encrypt ${ms(s.encryptMs)} · last layer on ciphertext ${ms(s.serverMs)} · ` +
     `decrypt ${ms(s.decryptMs)} · total ${ms(s.totalMs)} · ` +
-    `up ${kb(s.bytesUp)} · down ${kb(s.bytesDown)} · evaluation keys 0 bytes · ` +
+    `up ${kb(s.bytesUp)} (${kb(s.rawBytesUp)} unpacked) · down ${kb(s.bytesDown)} ` +
+    `(${kb(s.rawBytesDown)} unpacked) · evaluation keys 0 bytes · ` +
     `table lookups 0</p>`;
   $("infer-out").innerHTML =
     `<b>Answer from model “${d.model}” (owner ${d.owner}):</b>${rows}` +
